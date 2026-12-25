@@ -1,15 +1,42 @@
 name: Test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
-      - run: node --check public/app.js
+      - run: node --check public/app.js && node --check public/account.js
+      - run: mvn -B -f payments/pom.xml verify
+      - name: Run PostgreSQL suite with Spring simulator
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:test@localhost:5432/postgres
+          SIMULATOR_URL: http://127.0.0.1:5089
+        run: |
+          java -jar payments/target/payment-simulator-*.jar --server.port=5089 &
+          trap 'kill $!' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 --silent --show-error "$SIMULATOR_URL" >/dev/null
+          python -m pytest -q
+      - run: python scripts/setup_env.py && docker compose --profile events --profile monitoring config --quiet

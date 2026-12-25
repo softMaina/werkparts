@@ -86,6 +86,7 @@ async function orders(staff) {
    )
    .join(" · ")}</p>
  <div class="row"><strong>${money(o.total)}</strong><small>${safe(o.receipt)}</small></div>
+ ${staff ? "" : `<p><a href="/api/orders/${encodeURIComponent(o.ref)}/email">Download email preview ↓</a></p>`}
  <ol>${o.history.map((h) => `<li>${safe(h.state)} · ${date(h.at)}</li>`).join("")}</ol>
  ${staff && o.next ? `<button class="dark" data-ref="${safe(o.ref)}" data-status="${safe(o.next)}">Move to ${safe(o.next)}</button>` : ""}
  </section>`,

@@ -4,3 +4,4 @@ psycopg[binary]==3.2.13
 gunicorn==23.0.0
 prometheus-client==0.23.1
 redis==6.4.0
+kafka-python==2.3.3

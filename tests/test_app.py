@@ -66,7 +66,7 @@ def test_competing_buyers(client):
     assert stock(client) == 8
 
     def buy(_):
-        return app.test_client().post("/api/holds", json={"WP-1001":8}).status_code
+        return app.test_client().post("/api/holds", json={"WP-1001": 8}).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(buy, range(2))) == [201, 409]
@@ -167,3 +167,41 @@ def test_checkout_off(client, monkeypatch):
     monkeypatch.setenv("FEATURE_CHECKOUT", "0")
     assert client.post("/api/orders", json=hold).status_code == 403
     assert stock(client) == 7
+
+
+def test_event_delivery_and_preview(client, monkeypatch):
+    from operations import deliver
+    from unittest.mock import Mock
+
+    client.post("/api/register", json=ACCOUNT)
+    hold = client.post("/api/holds", json={"WP-1001": 1}).json
+    ref = client.post("/api/orders", json=hold).json["ref"]
+    response = client.get(f"/api/orders/{ref}/email")
+    assert response.mimetype == "message/rfc822"
+    assert ref.encode() in response.data
+    assert app.test_client().get(f"/api/orders/{ref}/email").status_code == 401
+    broker = Mock()
+    with app.app_context():
+        broker.send.return_value.get.side_effect = TimeoutError()
+        with pytest.raises(TimeoutError):
+            deliver(broker)
+        broker.send.return_value.get.side_effect = None
+        assert deliver(broker) == 1
+        assert deliver(broker) == 0
+        assert ACCOUNT["email"].encode() not in broker.send.call_args.kwargs["value"]
+    monkeypatch.setenv("ENABLE_METRICS", "0")
+    assert client.get("/metrics").status_code == 404
+    monkeypatch.setenv("ENABLE_METRICS", "1")
+    assert b"werk_http_requests_total" in client.get("/metrics").data
+    assert client.get("/health").json == {"status": "ok"}
+
+
+def test_shared_limit(client, monkeypatch):
+    from unittest.mock import Mock
+    import operations
+
+    monkeypatch.setenv("REDIS_URL", "redis://test")
+    counter = Mock()
+    counter.eval.return_value = 21
+    monkeypatch.setattr(operations, "limiter", lambda url: counter)
+    assert client.post("/api/login", json=ACCOUNT).status_code == 429

@@ -1,0 +1,37 @@
+{
+  "title": "WerkParts | Store traffic",
+  "uid": "werkparts",
+  "schemaVersion": 40,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests per second by status",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "werk" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(werk_http_requests_total[2m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "95th percentile latency (seconds)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "werk" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,route) (rate(werk_http_duration_seconds_bucket[2m])))",
+          "legendFormat": "{{route}}"
+        }
+      ]
+    }
+  ]
+}

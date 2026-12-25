@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import Flask, request, g
 from commerce import shop
+from operations import ops
 from werkzeug.exceptions import HTTPException
 from access import access, promote, enabled
 from storage import db, close
@@ -22,6 +23,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY") == "1",
     MAX_CONTENT_LENGTH=16384,
 )
+app.register_blueprint(ops)
 app.register_blueprint(access)
 app.register_blueprint(shop)
 app.cli.add_command(promote)
