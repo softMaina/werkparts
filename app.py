@@ -5,7 +5,7 @@ import os
 import time
 from pathlib import Path
 
-from flask import Flask, request
+from flask import Flask, request, redirect
 from catalog import MODELS, SEED, catalog
 from commerce import shop
 from operations import ops
@@ -13,7 +13,7 @@ from werkzeug.exceptions import HTTPException
 from access import access, promote, enabled
 from storage import db, close
 
-app = Flask(__name__, static_folder="public", static_url_path="")
+app = Flask(__name__, static_folder=None)
 app.config["DATABASE"] = os.getenv("DATABASE_URL") or Path(__file__).with_name(
     "stock.sqlite"
 )
@@ -49,7 +49,7 @@ def headers(response):
 
 @app.get("/")
 def home():
-    return app.send_static_file("index.html")
+    return redirect(os.getenv("STOREFRONT_URL", "http://127.0.0.1:3000"))
 
 
 @app.get("/api/parts")

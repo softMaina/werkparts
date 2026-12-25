@@ -75,7 +75,12 @@ def identify():
         return
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.headers.get("Sec-Fetch-Site") == "cross-site" or (
-            request.origin and request.origin != request.host_url.rstrip("/")
+            request.origin
+            and request.origin
+            not in {
+                request.host_url.rstrip("/"),
+                os.getenv("STOREFRONT_URL", "http://127.0.0.1:3000").rstrip("/"),
+            }
         ):
             abort(403, "Cross-site request rejected.")
         if request.method != "DELETE" and not request.is_json:

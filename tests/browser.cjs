@@ -12,11 +12,15 @@ const { randomUUID } = require("node:crypto");
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e));
-    page.setDefaultTimeout(4000);
+    page.setDefaultTimeout(8000);
+    page.on("response", (res) => {
+      if (res.status() >= 400) console.log(res.status(), res.url());
+    });
+    page.on("pageerror", (err) => console.error(err));
     const email = randomUUID() + "@example.test";
     const click = (s) => page.locator(s).first().click();
     const wait = (s) => page.waitForSelector(s);
-    await page.goto("http://127.0.0.1:5091");
+    await page.goto("http://127.0.0.1:3091");
     await wait("article");
     assert(
       await page.evaluate(
@@ -27,6 +31,16 @@ const { randomUUID } = require("node:crypto");
     if (process.env.UPDATE_PREVIEW)
       await page.screenshot({ path: "preview.jpg", quality: 86 });
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.fill("#query", "oil");
+    assert.equal(await page.locator("article").count(), 1);
+    await click(".save");
+    await page.reload();
+    await wait("article .save[aria-pressed=true]");
+    await click("#saved");
+    await click(".name");
+    await wait("text=Example fitment");
+    await click("#close");
+    await click("#saved");
     await click("[data-add]");
     await click("#cart");
     await click("[data-reserve]");
@@ -42,7 +56,12 @@ const { randomUUID } = require("node:crypto");
     await click("[data-pay]");
     await wait("text=Confirmed");
     await wait('a[href$="/email"]');
-    execFileSync(process.env.PYTHON || ".venv/bin/python", ["-m", "flask", "promote", email]);
+    execFileSync(process.env.PYTHON || ".venv/bin/python", [
+      "-m",
+      "flask",
+      "promote",
+      email,
+    ]);
     await page.reload();
     await click('a[href="#garage"]');
     await click("#vin button");
@@ -66,6 +85,11 @@ const { randomUUID } = require("node:crypto");
     await wait("[data-flag=checkout][aria-checked=false]");
     await click("[data-flag=checkout]");
     await wait("[data-flag=checkout][aria-checked=true]");
+    await click('a[href="#garage"]');
+    await click('a[href*="model="]');
+    await wait("article");
+    assert.equal(await page.inputValue("#model"), "320i · F30");
+    await click("#account");
     await click("#exit");
     await wait("article");
     assert.deepEqual(errors, []);
