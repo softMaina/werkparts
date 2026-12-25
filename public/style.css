@@ -628,3 +628,4 @@ ol {
     padding: 16px;
   }
 }
+#saved[aria-pressed="true"] svg {fill:var(--orange);stroke:var(--orange)}

@@ -12,6 +12,7 @@ from flask import Blueprint, abort, g
 
 from access import audit, enabled, require, payload
 from storage import db
+from catalog import MODELS, SEED, catalog
 
 shop = Blueprint("shop", __name__)
 NEXT = {
@@ -32,7 +33,6 @@ DEMO_VINS = (
 @require()
 def save_car():
     enabled("garage")
-    from app import MODELS
 
     data = payload()
     model, year = data.get("model"), data.get("year")
@@ -76,7 +76,6 @@ def garage():
 @shop.put("/api/admin/inventory/<sku>")
 @require(admin=True)
 def stock(sku):
-    from app import catalog
 
     data = payload()
     qty, supplier = data.get("quantity"), data.get("supplier")
@@ -143,7 +142,6 @@ def simulate(key, total, decline):
 @shop.post("/api/orders")
 @require()
 def checkout():
-    from app import SEED
 
     data = payload()
     token = data.get("token")

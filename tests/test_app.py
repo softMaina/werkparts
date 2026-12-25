@@ -205,3 +205,23 @@ def test_shared_limit(client, monkeypatch):
     counter.eval.return_value = 21
     monkeypatch.setattr(operations, "limiter", lambda url: counter)
     assert client.post("/api/login", json=ACCOUNT).status_code == 429
+
+
+def test_checkout_race_and_header_release(client):
+    client.post("/api/register", json=ACCOUNT)
+    receipt = client.post("/api/holds", json={"WP-1001": 1}).json
+    client.delete("/api/holds", headers={"X-Reservation": receipt["token"]})
+    assert stock(client) == 8
+    hold = client.post("/api/holds", json={"WP-1001": 1}).json
+
+    def checkout(_):
+        browser = app.test_client()
+        with browser.session_transaction() as state:
+            state["email"] = ACCOUNT["email"]
+        return browser.post("/api/orders", json=hold)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(checkout, range(2)))
+    assert sorted(r.status_code for r in results) == [200, 201]
+    assert len({r.json["ref"] for r in results}) == 1
+    assert stock(client) == 7

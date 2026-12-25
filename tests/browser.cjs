@@ -23,6 +23,10 @@ const { randomUUID } = require("node:crypto");
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    if (process.env.UPDATE_PREVIEW)
+      await page.screenshot({ path: "preview.jpg", quality: 86 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await click("[data-add]");
     await click("#cart");
     await click("[data-reserve]");
@@ -37,7 +41,8 @@ const { randomUUID } = require("node:crypto");
     await wait("text=Demo payment declined");
     await click("[data-pay]");
     await wait("text=Confirmed");
-    execFileSync(".venv/bin/python", ["-m", "flask", "promote", email]);
+    await wait('a[href$="/email"]');
+    execFileSync(process.env.PYTHON || ".venv/bin/python", ["-m", "flask", "promote", email]);
     await page.reload();
     await click('a[href="#garage"]');
     await click("#vin button");
@@ -46,7 +51,13 @@ const { randomUUID } = require("node:crypto");
     await page.locator("[name=supplier]").first().fill("Demo Parts");
     await page.locator("[name=quantity]").first().fill("2");
     await click("[data-sku] button");
-    await wait("text=/\\d+ available/");
+    await wait("text=Changes saved.");
+    await page.reload();
+    await wait("[name=supplier]");
+    assert.equal(
+      await page.locator("[name=supplier]").first().inputValue(),
+      "Demo Parts",
+    );
     await click('a[href="#queue"]');
     await click("[data-ref]");
     await wait("text=Move to Ready for pickup");

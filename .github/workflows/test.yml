@@ -40,3 +40,7 @@ jobs:
           curl --retry 15 --retry-connrefused --retry-delay 1 --silent --show-error "$SIMULATOR_URL" >/dev/null
           python -m pytest -q
       - run: python scripts/setup_env.py && docker compose --profile events --profile monitoring config --quiet
+      - name: Test the mobile checkout and staff console
+        run: |
+          npm install --no-save --ignore-scripts playwright-core@1.66.1
+          python scripts/check_browser.py

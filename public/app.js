@@ -29,7 +29,8 @@ async function load() {
   if (model.options.length === 1) {
     for (const name in models) model.add(new Option(name, name));
     const params = new URLSearchParams(location.search);
-    if (params.has("model")) model.value = params.get("model");
+    if (Object.hasOwn(models, params.get("model")))
+      model.value = params.get("model");
     if (params.has("checkout")) showCart();
   }
   render();
@@ -141,7 +142,7 @@ function showCart(message = "") {
         ? `<div class="line"><strong>Total</strong>${money(total)}</div>
       <small>Demo reservation only. No payment or shipping.</small>
       ${active ? "<p>Release your current reservation before reserving again.</p>" : !user.features.reservations ? "<p>Reservations paused</p>" : '<button class="primary" data-reserve>Reserve for 15 minutes</button>'}`
-        : '<p>Your cart is empty.</p><button class="dark" data-back>Continue browsing</button>'
+        : '<p>No unreserved items.</p><button class="dark" data-back>Continue browsing</button>'
     }
     <p role="alert" id="error"></p>`);
   $("#error").textContent = message;
@@ -152,7 +153,8 @@ async function changeHold(release) {
   show('<h2 id="heading">Updating stock…</h2>');
   try {
     const response = release
-      ? await fetch("/api/holds/" + encodeURIComponent(hold.token), {
+      ? await fetch("/api/holds", {
+          headers: { "X-Reservation": hold.token },
           method: "DELETE",
         })
       : await fetch("/api/holds", {
@@ -177,6 +179,7 @@ async function changeHold(release) {
 
 function browse(onlySaved) {
   savedOnly = onlySaved && !savedOnly;
+  $("#saved").setAttribute("aria-pressed", String(savedOnly));
   category = "All parts";
   model.value = query.value = "";
   render();
