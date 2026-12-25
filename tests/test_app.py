@@ -1,3 +1,5 @@
+import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -8,7 +10,23 @@ from app import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setitem(app.config, "DATABASE", tmp_path / "test.sqlite")
-    return app.test_client()
+    url = os.getenv("TEST_POSTGRES_URL")
+    if not url:
+        yield app.test_client()
+        return
+    import psycopg
+
+    schema = "test_" + secrets.token_hex(8)
+    with psycopg.connect(url, autocommit=True) as admin:
+        admin.execute("CREATE SCHEMA " + schema)
+        try:
+            sep = "&" if "?" in url else "?"
+            monkeypatch.setitem(
+                app.config, "DATABASE", url + sep + "options=-csearch_path%3D" + schema
+            )
+            yield app.test_client()
+        finally:
+            admin.execute("DROP SCHEMA " + schema + " CASCADE")
 
 
 def stock(client):
@@ -48,7 +66,7 @@ def test_competing_buyers(client):
     assert stock(client) == 8
 
     def buy(_):
-        return app.test_client().post("/api/holds", json={"WP-1001": 8}).status_code
+        return app.test_client().post("/api/holds", json={"WP-1001":8}).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(buy, range(2))) == [201, 409]
@@ -94,3 +112,58 @@ def test_switches(client, monkeypatch):
     monkeypatch.setenv("FEATURE_RESERVATIONS", "on")
     assert client.put(url, json={"enabled": False}).status_code == 409
     assert client.post("/api/holds", json={"WP-1001": 1}).status_code == 201
+
+
+def test_purchase(client):
+    staff(client)
+    hold = client.post("/api/holds", json={"WP-1001": 3}).json
+    assert stock(client) == 5
+    assert (
+        client.put(
+            "/api/admin/inventory/WP-1001", json={"quantity": -6, "supplier": "Central"}
+        ).status_code
+        == 409
+    )
+    assert client.post("/api/orders", json={**hold, "decline": True}).status_code == 422
+    result = client.post("/api/orders", json={**hold, "total": 1})
+    assert result.status_code == 201
+    ref = result.json["ref"]
+    assert client.post("/api/orders", json=hold).json["ref"] == ref
+    assert stock(client) == 5
+    assert client.get("/api/orders").json["orders"][0]["total"] == 43500
+    url = "/api/admin/orders/" + ref
+    assert client.patch(url, json={"status": "Collected"}).status_code == 409
+    for step in ("Packed", "Ready for pickup", "Collected"):
+        assert client.patch(url, json={"status": step}).status_code == 200
+    assert len(client.get("/api/orders").json["orders"][0]["history"]) == 4
+    assert (
+        client.put(
+            "/api/admin/inventory/WP-1001", json={"quantity": 10, "supplier": "Central"}
+        ).json["stock"]
+        == 15
+    )
+    other = app.test_client()
+    other.post("/api/register", json={**ACCOUNT, "email": "other@example.test"})
+    assert other.get("/api/orders").json["orders"] == []
+    assert other.get("/api/parts").json["parts"][0]["supplier"] is None
+    assert other.post("/api/orders", json=hold).status_code == 409
+
+
+def test_garage(client):
+    client.post("/api/register", json=ACCOUNT)
+    assert (
+        client.post("/api/garage", json={"model": "M3 · F80", "year": 1991}).status_code
+        == 400
+    )
+    code = client.get("/api/garage").json["examples"][0]
+    car = client.post("/api/garage", json={"vin": code}).json
+    assert car["year"] == 2013
+    assert client.get("/api/garage").json["vehicle"] == car
+
+
+def test_checkout_off(client, monkeypatch):
+    client.post("/api/register", json=ACCOUNT)
+    hold = client.post("/api/holds", json={"WP-1001": 1}).json
+    monkeypatch.setenv("FEATURE_CHECKOUT", "0")
+    assert client.post("/api/orders", json=hold).status_code == 403
+    assert stock(client) == 7

@@ -5,7 +5,8 @@ import os
 import time
 from pathlib import Path
 
-from flask import Flask, request
+from flask import Flask, request, g
+from commerce import shop
 from werkzeug.exceptions import HTTPException
 from access import access, promote, enabled
 from storage import db, close
@@ -22,6 +23,7 @@ app.config.update(
     MAX_CONTENT_LENGTH=16384,
 )
 app.register_blueprint(access)
+app.register_blueprint(shop)
 app.cli.add_command(promote)
 app.teardown_appcontext(close)
 
@@ -63,11 +65,18 @@ SEED = [
 
 
 def catalog(now):
-    held = dict(
-        db().execute(
-            "SELECT sku, sum(qty) FROM holds WHERE expires>? GROUP BY sku", (now,)
+    # One statement gives readers a consistent snapshot while checkout consumes holds.
+    balances = {
+        sku: (delta, supplier)
+        for sku, delta, supplier in db().execute(
+            """
+        SELECT sku,SUM(change_qty),MAX(supplier) FROM (
+          SELECT sku,delta AS change_qty,supplier FROM inventory
+          UNION ALL SELECT sku,-qty,'' FROM holds WHERE expires>?
+        ) AS changes GROUP BY sku""",
+            (now,),
         )
-    )
+    }
     for i, (name, brand, category, price, stock, mask) in enumerate(SEED):
         sku = f"WP-{1001+i}"
         yield dict(
@@ -76,7 +85,8 @@ def catalog(now):
             brand=brand,
             category=category,
             price=price,
-            stock=stock - held.get(sku, 0),
+            stock=stock + int(balances.get(sku, (0, ""))[0]),
+            supplier=balances.get(sku, (0, ""))[1] if g.admin else None,
             photo=i,
             models=[list(MODELS)[int(n)] for n in mask],
         )

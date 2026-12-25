@@ -82,3 +82,18 @@ SCHEMA = [
         id TEXT PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL,
         detail TEXT NOT NULL, created BIGINT NOT NULL)""",
 ]
+
+SCHEMA += [
+    """CREATE TABLE IF NOT EXISTS inventory(
+        sku TEXT PRIMARY KEY, delta INTEGER NOT NULL, supplier TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS orders(
+        ref TEXT PRIMARY KEY, hold_key TEXT UNIQUE NOT NULL, buyer TEXT NOT NULL REFERENCES users(email),
+        lines TEXT NOT NULL, total BIGINT NOT NULL, receipt TEXT NOT NULL, status TEXT NOT NULL, created BIGINT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS events(
+        id TEXT PRIMARY KEY, ref TEXT NOT NULL REFERENCES orders(ref),
+        state TEXT NOT NULL, created BIGINT NOT NULL, published INTEGER NOT NULL DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS garage(
+        buyer TEXT PRIMARY KEY REFERENCES users(email), model TEXT NOT NULL, year INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS customer_orders ON orders(buyer,created)",
+    "CREATE INDEX IF NOT EXISTS order_events ON events(ref,created)",
+]

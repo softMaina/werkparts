@@ -17,9 +17,9 @@ access = Blueprint("access", __name__)
 DEFAULTS = {
     "registration": True,
     "reservations": True,
-    "checkout": False,
-    "garage": False,
-    "inventory": False,
+    "checkout": True,
+    "garage": True,
+    "inventory": True,
 }
 
 
