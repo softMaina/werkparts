@@ -21,10 +21,21 @@ services:
       retries: 20
   payments:
     build: ./payments
+  dashboard:
+    build: ./dashboard
+  storefront:
+    build: ./storefront
+    ports: ["127.0.0.1:8000:3000"]
+    environment:
+      API_ORIGIN: http://shop:8000
+      DASHBOARD_ORIGIN: http://dashboard
+    depends_on:
+      shop: {condition: service_healthy}
+      dashboard: {condition: service_started}
   shop:
     build: .
-    ports: ["127.0.0.1:8000:8000"]
     environment:
+      STOREFRONT_URL: http://127.0.0.1:8000
       DATABASE_URL: &db postgresql://werk:${DB_PASSWORD}@postgres:5432/werkparts
       SECRET_KEY: ${SECRET_KEY:?Generate a random session secret}
       SIMULATOR_URL: http://payments:8080

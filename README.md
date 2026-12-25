@@ -4,7 +4,7 @@ A Nairobi pickup store for BMW spare parts. Search by chassis and SKU, reserve t
 
 ![WerkParts storefront](preview.jpg)
 
-**Python · Flask · JavaScript · Java 21 · Spring Boot · PostgreSQL · SQLite**
+**Next.js · React · Vite · Python · Flask · Java 21 · Spring Boot · PostgreSQL · SQLite**
 
 ## See it in three minutes
 
@@ -17,16 +17,32 @@ A Nairobi pickup store for BMW spare parts. Search by chassis and SKU, reserve t
 
 ## Quick start
 
-Python 3.12 is the CI target. The local version uses SQLite and a deterministic Python payment simulator by default. From the repository root run
+Use Node.js 24 and Python 3.12 to match CI. The local version uses SQLite and a deterministic Python payment simulator by default. From the repository root run
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+npm --prefix storefront ci
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+npm --prefix storefront run build
 python -m flask run --port 5088
 ```
 
-Open [WerkParts](http://127.0.0.1:5088). To grant staff access after registration, run this in a second terminal from the project directory, substituting your test email.
+Leave Flask running. In another terminal run `.venv/bin/python scripts/frontends.py` from the repository root. Open [WerkParts](http://127.0.0.1:3000) or [your account](http://127.0.0.1:3000/account/).
+
+### Independent frontend projects
+
+| Project | Development command | Local address |
+| --- | --- | --- |
+| [Next.js storefront](storefront/app/page.jsx) | `npm --prefix storefront run dev` | http://127.0.0.1:3000 |
+| [React dashboard with Vite](dashboard/src/main.jsx) | `npm --prefix dashboard run dev` | http://127.0.0.1:5173/account/ |
+| Flask API | `.venv/bin/python -m flask run --port 5088` | http://127.0.0.1:5088/api/parts |
+
+For hot reload, use the two development commands in place of the frontend launcher. Each frontend has its own package manifest, lockfile, server and Docker image. Use 127.0.0.1 consistently. Next.js forwards /account/ to the React application and /api/ to Flask. This keeps checkout on one origin. API_ORIGIN and DASHBOARD_ORIGIN configure the proxy upstreams. Set STOREFRONT_URL in Flask if you change the storefront origin. The direct Vite server also proxies /api/. Existing browser carts and favorites from the older port 5088 stay in that origin's local storage.
+
+To grant staff access after registration, run this from the project directory, substituting your test email.
 
 ```sh
 .venv/bin/python -m flask promote driver@example.test
@@ -40,7 +56,9 @@ A cart does not promise inventory. Reserving performs one atomic stock check acr
 
 ```mermaid
 flowchart LR
-  UI[Browser] --> API[Flask]
+  UI[Browser] --> Next[Next.js storefront]
+  Next --> Dashboard[React account and staff UI]
+  Next --> API[Flask]
   API --> Store[(SQLite or PostgreSQL)]
   API --> Sim[Spring Boot simulator]
   API --> Limits[Redis request limits]
@@ -98,13 +116,12 @@ Staff switches persist in the database. An environment override takes precedence
 
 ```sh
 python -m pytest -q
-node --check public/app.js
-node --check public/account.js
+node --test tests/catalog.test.js
 npm install --no-save --ignore-scripts playwright-core@1.66.1
 python scripts/check_browser.py
 ```
 
-The browser check needs Google Chrome and a free port 5091. It creates a temporary database, uses a random test identity and closes the server. Set TEST_POSTGRES_URL to a disposable PostgreSQL database with schema creation rights to run the same Python tests against PostgreSQL. Each test creates and drops its own random schema. The tests exercise concurrent purchases, conflicting reservations, feature overrides, authorization, decline handling and event retries.
+The browser check needs both frontend builds, Google Chrome and free ports 3091, 5091 and 5191. It creates a temporary database, uses a random test identity and closes the server. Set TEST_POSTGRES_URL to a disposable PostgreSQL database with schema creation rights to run the same Python tests against PostgreSQL. Each test creates and drops its own random schema. The tests exercise concurrent purchases, conflicting reservations, feature overrides, authorization, decline handling and event retries.
 
 ## Demo boundaries
 
