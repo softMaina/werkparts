@@ -15,8 +15,10 @@ def stock(client):
     return client.get("/api/parts").json["parts"][0]["stock"]
 
 
-@pytest.mark.parametrize("payload", [{}, [], {"unknown": 1}, {"WP-1001": True},
-                                     {"WP-1001": 0}, {"WP-1001": 1.2}])
+@pytest.mark.parametrize(
+    "payload",
+    [{}, [], {"unknown": 1}, {"WP-1001": True}, {"WP-1001": 0}, {"WP-1001": 1.2}],
+)
 def test_invalid(client, payload):
     assert client.post("/api/holds", json=payload).status_code == 400
 
@@ -51,3 +53,44 @@ def test_competing_buyers(client):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(buy, range(2))) == [201, 409]
     assert stock(client) == 0
+
+
+ACCOUNT = {"email": "driver@example.test", "password": "test-only-passphrase"}
+
+
+def staff(client):
+    assert client.post("/api/register", json=ACCOUNT).status_code == 200
+    assert (
+        app.test_cli_runner().invoke(args=["promote", ACCOUNT["email"]]).exit_code == 0
+    )
+
+
+def test_roles(client):
+    url = "/api/admin/flags/reservations"
+    assert client.get("/api/admin").status_code == 401
+    assert (
+        client.post("/api/register", json={**ACCOUNT, "role": "admin"}).json["admin"]
+        is False
+    )
+    assert client.put(url, json={"enabled": False}).status_code == 403
+    assert client.post("/api/logout", json={}).status_code == 200
+    assert client.post("/api/login", json=ACCOUNT).json["email"] == ACCOUNT["email"]
+    assert (
+        client.post(
+            "/api/logout", json={}, headers={"Origin": "https://other.test"}
+        ).status_code
+        == 403
+    )
+
+
+def test_switches(client, monkeypatch):
+    staff(client)
+    url = "/api/admin/flags/reservations"
+    assert (
+        client.put(url, json={"enabled": False}).json["features"]["reservations"]
+        is False
+    )
+    assert client.post("/api/holds", json={"WP-1001": 1}).status_code == 403
+    monkeypatch.setenv("FEATURE_RESERVATIONS", "on")
+    assert client.put(url, json={"enabled": False}).status_code == 409
+    assert client.post("/api/holds", json={"WP-1001": 1}).status_code == 201

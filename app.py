@@ -1,13 +1,47 @@
 """WerkParts demo catalog and transactional inventory holds."""
+
 import secrets
-import sqlite3
+import os
 import time
 from pathlib import Path
 
-from flask import Flask, g, request
+from flask import Flask, request
+from werkzeug.exceptions import HTTPException
+from access import access, promote, enabled
+from storage import db, close
 
 app = Flask(__name__, static_folder="public", static_url_path="")
-app.config["DATABASE"] = Path(__file__).with_name("stock.sqlite")
+app.config["DATABASE"] = os.getenv("DATABASE_URL") or Path(__file__).with_name(
+    "stock.sqlite"
+)
+app.config.update(
+    SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY") == "1",
+    MAX_CONTENT_LENGTH=16384,
+)
+app.register_blueprint(access)
+app.cli.add_command(promote)
+app.teardown_appcontext(close)
+
+
+@app.errorhandler(HTTPException)
+def error(e):
+    return {"error": e.description}, e.code
+
+
+@app.after_request
+def headers(response):
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    return response
+
+
 MODELS = {
     "320i · F30": [2013, 2018],
     "520i · F10": [2012, 2016],
@@ -28,32 +62,24 @@ SEED = [
 ]
 
 
-def db():
-    if "db" not in g:
-        conn = g.db = sqlite3.connect(app.config["DATABASE"])
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("""CREATE TABLE IF NOT EXISTS holds(
-            token TEXT, sku TEXT, qty INTEGER CHECK(qty>0), expires INTEGER,
-            PRIMARY KEY(token, sku))""")
-    return g.db
-
-
-@app.teardown_appcontext
-def close(_):
-    if "db" in g:
-        g.db.close()
-
-
 def catalog(now):
-    held = dict(db().execute(
-        "SELECT sku, sum(qty) FROM holds WHERE expires>? GROUP BY sku", (now,)
-    ))
+    held = dict(
+        db().execute(
+            "SELECT sku, sum(qty) FROM holds WHERE expires>? GROUP BY sku", (now,)
+        )
+    )
     for i, (name, brand, category, price, stock, mask) in enumerate(SEED):
         sku = f"WP-{1001+i}"
-        yield dict(sku=sku, name=name, brand=brand, category=category,
-                   price=price, stock=stock-held.get(sku, 0), photo=i,
-                   models=[list(MODELS)[int(n)] for n in mask])
+        yield dict(
+            sku=sku,
+            name=name,
+            brand=brand,
+            category=category,
+            price=price,
+            stock=stock - held.get(sku, 0),
+            photo=i,
+            models=[list(MODELS)[int(n)] for n in mask],
+        )
 
 
 @app.get("/")
@@ -71,9 +97,9 @@ def reserve():
     items = request.get_json()
     if not isinstance(items, dict) or not items or len(items) > len(SEED):
         return {"error": "Choose at least one valid part."}, 400
-    with db() as conn:
+    with db().write() as conn:
         # Serialize the stock check with the writes to prevent overselling.
-        conn.execute("BEGIN IMMEDIATE")
+        enabled("reservations")
         now = int(time.time())
         conn.execute("DELETE FROM holds WHERE expires<=?", (now,))
         available = {p["sku"]: p for p in catalog(now)}
@@ -87,13 +113,15 @@ def reserve():
             total += qty * part["price"]
         token = secrets.token_urlsafe(18)
         expires = now + 900
-        conn.executemany("INSERT INTO holds VALUES (?,?,?,?)",
-                         [(token, k, v, expires) for k, v in items.items()])
+        conn.executemany(
+            "INSERT INTO holds VALUES (?,?,?,?)",
+            [(token, k, v, expires) for k, v in items.items()],
+        )
     return {"token": token, "expires": expires, "total": total}, 201
 
 
 @app.delete("/api/holds/<token>")
 def release(token):
-    with db() as conn:
+    with db().write() as conn:
         conn.execute("DELETE FROM holds WHERE token=?", (token,))
     return "", 204
